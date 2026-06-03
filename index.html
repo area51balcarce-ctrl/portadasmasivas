@@ -1,0 +1,439 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>AREA 51 - Portadas HD</title>
+
+<script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js"></script>
+
+<style>
+body {
+  margin: 0;
+  min-height: 100vh;
+  font-family: Arial, sans-serif;
+  background: radial-gradient(circle at top, #3b0057, #05010a 65%, #000);
+  padding: 20px;
+  box-sizing: border-box;
+}
+
+.card {
+  width: 100%;
+  max-width: 1100px;
+  margin: auto;
+  background: #fff;
+  border-radius: 18px;
+  padding: 24px;
+  box-shadow: 0 0 28px rgba(0, 230, 118, .45);
+}
+
+h1 { margin: 0 0 6px; font-size: 24px; }
+h2 { margin-top: 28px; font-size: 18px; }
+p { margin-top: 0; color: #555; font-size: 13px; line-height: 1.45; }
+label { display: block; font-weight: bold; margin: 14px 0 6px; }
+
+.row { display: flex; gap: 10px; flex-wrap: wrap; }
+
+input[type="text"], input[type="file"] {
+  flex: 1;
+  padding: 12px;
+  border-radius: 10px;
+  border: 1px solid #bbb;
+  font-size: 15px;
+}
+
+button {
+  border: none;
+  border-radius: 999px;
+  padding: 12px 18px;
+  font-weight: bold;
+  cursor: pointer;
+  color: white;
+  background: linear-gradient(90deg, #00e676, #25d366);
+  box-shadow: 0 0 12px rgba(0, 230, 118, .45);
+}
+
+button:disabled {
+  opacity: .55;
+  cursor: not-allowed;
+}
+
+.status {
+  margin-top: 12px;
+  font-size: 13px;
+  font-weight: bold;
+  white-space: pre-line;
+}
+
+.error { color: #c62828; }
+.ok { color: #0a8f3c; }
+
+.gallery {
+  margin-top: 18px;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
+  gap: 18px;
+}
+
+.item {
+  background: #f0fff4;
+  border: 1px solid #b7ebc6;
+  border-radius: 14px;
+  padding: 12px;
+  text-align: center;
+}
+
+.item img {
+  width: 100%;
+  height: 270px;
+  object-fit: cover;
+  border-radius: 12px;
+  background: #111;
+}
+
+.item h3 { font-size: 14px; margin: 10px 0 4px; }
+.item p { margin: 0 0 10px; font-size: 12px; }
+
+.actions {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.btn-secondary { background: linear-gradient(90deg, #3b0057, #6a008f); }
+
+.box {
+  margin-top: 12px;
+  padding: 14px;
+  border-radius: 14px;
+  background: #f7f7f7;
+  border: 1px solid #ddd;
+}
+
+.progress {
+  width: 100%;
+  background: #ddd;
+  border-radius: 999px;
+  overflow: hidden;
+  height: 16px;
+  margin-top: 12px;
+}
+
+.progress-inner {
+  width: 0%;
+  height: 100%;
+  background: linear-gradient(90deg, #00e676, #25d366);
+  transition: width .2s;
+}
+
+table {
+  width: 100%;
+  border-collapse: collapse;
+  margin-top: 14px;
+  font-size: 13px;
+}
+
+th, td {
+  border-bottom: 1px solid #ddd;
+  padding: 8px;
+  text-align: left;
+}
+
+.badge {
+  display: inline-block;
+  padding: 4px 9px;
+  border-radius: 999px;
+  background: #f0fff4;
+  color: #0a8f3c;
+  font-weight: bold;
+  font-size: 12px;
+}
+
+@media (max-width: 600px) {
+  .row { flex-direction: column; }
+  .gallery { grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); }
+  .item img { height: 220px; }
+}
+</style>
+</head>
+
+<body>
+
+<div class="card">
+  <h1>AREA 51 - Portadas HD</h1>
+  <p>Buscador individual y carga masiva de portadas 600x900 para productos de la web.</p>
+
+  <h2>🧪 Buscar una portada individual</h2>
+  <label>Nombre del juego</label>
+  <div class="row">
+    <input id="juego" type="text" placeholder="Ej: God of War"
+           onkeydown="if(event.key==='Enter') buscarPortadas()" />
+    <button onclick="buscarPortadas()">Buscar</button>
+  </div>
+
+  <div id="estado" class="status"></div>
+  <div id="resultado"></div>
+
+  <h2>🚀 Carga masiva desde Excel</h2>
+  <div class="box">
+    <p>
+      Subí el Excel exportado desde tu web. El sistema lee las columnas <b>ID</b> y <b>Nombre</b>,
+      busca la primera portada 600x900 de cada juego y genera un ZIP listo para cargar en
+      <b>Admin → Carga Masiva → Portadas</b>.
+    </p>
+
+    <label>Excel de inventario</label>
+    <div class="row">
+      <input id="excelFile" type="file" accept=".xlsx,.xls" />
+      <button id="btnMasivo" onclick="generarZipPortadas()">Generar ZIP de portadas</button>
+    </div>
+
+    <div class="progress"><div id="barra" class="progress-inner"></div></div>
+    <div id="estadoMasivo" class="status"></div>
+    <div id="resumenMasivo"></div>
+  </div>
+</div>
+
+<script>
+async function buscarPortadas() {
+  const juego = document.getElementById("juego").value.trim();
+  const estado = document.getElementById("estado");
+  const resultado = document.getElementById("resultado");
+
+  resultado.innerHTML = "";
+
+  if (!juego) {
+    estado.textContent = "Ingresá el nombre del juego.";
+    estado.className = "status error";
+    return;
+  }
+
+  estado.textContent = "Buscando portadas HD...";
+  estado.className = "status";
+
+  try {
+    const res = await fetch("/api/buscarPortada?juego=" + encodeURIComponent(juego));
+    const data = await res.json();
+
+    if (!data.ok) {
+      estado.textContent = data.error || "No encontrada.";
+      estado.className = "status error";
+      return;
+    }
+
+    estado.textContent = `${data.portadas.length} portadas encontradas ✅`;
+    estado.className = "status ok";
+
+    resultado.innerHTML = `
+      <div class="gallery">
+        ${data.portadas.map((img, index) => `
+          <div class="item">
+            <img src="${img.thumb || img.url}" alt="${data.juego}">
+            <h3>${data.juego}</h3>
+            <p>${img.width || "-"} x ${img.height || "-"}</p>
+
+            <div class="actions">
+              <button onclick="descargarImagen('${img.url}', '${limpiarNombre(data.juego)}_${index + 1}.jpg')">
+                ⬇ Descargar portada
+              </button>
+
+              <a href="${img.url}" target="_blank">
+                <button class="btn-secondary">Ver grande</button>
+              </a>
+            </div>
+          </div>
+        `).join("")}
+      </div>
+    `;
+
+  } catch (error) {
+    console.error(error);
+    estado.textContent = "Error conectando con la API.";
+    estado.className = "status error";
+  }
+}
+
+function limpiarNombre(nombre) {
+  return String(nombre || "")
+    .toLowerCase()
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .replace(/ps4\s*[-/]?\s*ps5/gi, "")
+    .replace(/\bps5\b/gi, "")
+    .replace(/\bps4\b/gi, "")
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "")
+    .substring(0, 80);
+}
+
+function descargarImagen(url, nombreArchivo) {
+  const descargaUrl =
+    "/api/descargarPortada?url=" +
+    encodeURIComponent(url) +
+    "&nombre=" +
+    encodeURIComponent(nombreArchivo);
+
+  const link = document.createElement("a");
+  link.href = descargaUrl;
+  link.download = nombreArchivo;
+
+  document.body.appendChild(link);
+  link.click();
+  document.body.removeChild(link);
+}
+
+function encontrarColumna(headers, buscadas) {
+  const normalizar = (v) => String(v || "")
+    .trim()
+    .toLowerCase()
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "");
+
+  const limpias = headers.map(normalizar);
+
+  for (const buscada of buscadas) {
+    const pos = limpias.indexOf(normalizar(buscada));
+    if (pos !== -1) return headers[pos];
+  }
+
+  return null;
+}
+
+async function leerExcel(file) {
+  const data = await file.arrayBuffer();
+  const wb = XLSX.read(data, { type: "array" });
+  const sheetName = wb.SheetNames.includes("Inventario") ? "Inventario" : wb.SheetNames[0];
+  const ws = wb.Sheets[sheetName];
+
+  const rows = XLSX.utils.sheet_to_json(ws, { defval: "" });
+  if (!rows.length) throw new Error("El Excel no tiene filas.");
+
+  const headers = Object.keys(rows[0]);
+  const idCol = encontrarColumna(headers, ["ID", "Id", "id"]);
+  const nombreCol = encontrarColumna(headers, ["Nombre", "Producto", "Juego", "Titulo", "Título"]);
+
+  if (!idCol || !nombreCol) {
+    throw new Error("No encontré las columnas ID y Nombre en el Excel.");
+  }
+
+  return rows
+    .map(r => ({
+      id: String(r[idCol]).trim(),
+      nombre: String(r[nombreCol]).trim()
+    }))
+    .filter(x => x.id && x.nombre);
+}
+
+async function generarZipPortadas() {
+  const input = document.getElementById("excelFile");
+  const estado = document.getElementById("estadoMasivo");
+  const resumen = document.getElementById("resumenMasivo");
+  const barra = document.getElementById("barra");
+  const btn = document.getElementById("btnMasivo");
+
+  resumen.innerHTML = "";
+  barra.style.width = "0%";
+
+  if (!input.files || !input.files[0]) {
+    estado.textContent = "Primero seleccioná el Excel.";
+    estado.className = "status error";
+    return;
+  }
+
+  btn.disabled = true;
+  estado.textContent = "Leyendo Excel...";
+  estado.className = "status";
+
+  const ok = [];
+  const fallidos = [];
+  const zip = new JSZip();
+
+  try {
+    const productos = await leerExcel(input.files[0]);
+    const total = productos.length;
+
+    estado.textContent = `Excel leído: ${total} productos.\nBuscando portadas...`;
+
+    for (let i = 0; i < total; i++) {
+      const item = productos[i];
+      const porcentaje = Math.round(((i + 1) / total) * 100);
+      barra.style.width = porcentaje + "%";
+      estado.textContent = `Procesando ${i + 1}/${total}: ${item.nombre}`;
+
+      try {
+        const search = await fetch("/api/buscarPortada?juego=" + encodeURIComponent(item.nombre));
+        const data = await search.json();
+
+        if (!data.ok || !data.portadas || !data.portadas.length) {
+          fallidos.push({ id: item.id, nombre: item.nombre, motivo: data.error || "Sin portada" });
+          continue;
+        }
+
+        const portada = data.portadas[0];
+        const imgRes = await fetch("/api/descargarPortada?url=" + encodeURIComponent(portada.url) + "&nombre=temp.jpg");
+
+        if (!imgRes.ok) {
+          fallidos.push({ id: item.id, nombre: item.nombre, motivo: "No se pudo descargar imagen" });
+          continue;
+        }
+
+        const blob = await imgRes.blob();
+        const nombreArchivo = `${item.id}-${limpiarNombre(item.nombre)}.jpg`;
+        zip.file(nombreArchivo, blob);
+        ok.push({ id: item.id, nombre: item.nombre, archivo: nombreArchivo });
+
+        // Pausa mínima para no castigar la API.
+        await new Promise(r => setTimeout(r, 150));
+
+      } catch (e) {
+        fallidos.push({ id: item.id, nombre: item.nombre, motivo: e.message || "Error" });
+      }
+    }
+
+    estado.textContent = "Armando ZIP final...";
+    const zipBlob = await zip.generateAsync({ type: "blob" });
+
+    const link = document.createElement("a");
+    link.href = URL.createObjectURL(zipBlob);
+    link.download = "PORTADAS_AREA51.zip";
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+
+    estado.textContent = `Proceso terminado ✅\nPortadas OK: ${ok.length}\nSin portada/error: ${fallidos.length}`;
+    estado.className = "status ok";
+
+    resumen.innerHTML = `
+      <p><span class="badge">${ok.length} OK</span> <span class="badge">${fallidos.length} revisar</span></p>
+      ${fallidos.length ? `
+        <table>
+          <thead>
+            <tr><th>ID</th><th>Juego</th><th>Motivo</th></tr>
+          </thead>
+          <tbody>
+            ${fallidos.slice(0, 80).map(f => `
+              <tr>
+                <td>${f.id}</td>
+                <td>${f.nombre}</td>
+                <td>${f.motivo}</td>
+              </tr>
+            `).join("")}
+          </tbody>
+        </table>
+        ${fallidos.length > 80 ? `<p>Mostrando los primeros 80 errores.</p>` : ""}
+      ` : ""}
+    `;
+
+  } catch (error) {
+    console.error(error);
+    estado.textContent = error.message || "Error procesando Excel.";
+    estado.className = "status error";
+  } finally {
+    btn.disabled = false;
+  }
+}
+</script>
+
+</body>
+</html>
