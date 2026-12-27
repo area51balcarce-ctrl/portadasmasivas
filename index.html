@@ -175,7 +175,7 @@ th, td {
   <div id="estado" class="status"></div>
   <div id="resultado"></div>
 
-  <h2>🚀 Carga masiva desde Excel</h2>
+  <h2>🚀 Carga masiva desde Excel o TXT</h2>
   <div class="box">
     <p>
       Subí el Excel exportado desde tu web. El sistema lee las columnas <b>ID</b> y <b>Nombre</b>,
@@ -183,10 +183,11 @@ th, td {
       <b>Admin → Carga Masiva → Portadas</b>.
     </p>
 
-    <label>Excel de inventario</label>
+    <p><b>TXT:</b> un título por línea (también admite listas numeradas). El ZIP tendrá portadas candidatas numeradas y un informe de las coincidencias y pendientes. Revisá los resultados y usá únicamente imágenes autorizadas.</p>
+    <label for="excelFile">Archivo de inventario (.xlsx, .xls o .txt)</label>
     <div class="row">
-      <input id="excelFile" type="file" accept=".xlsx,.xls" />
-      <button id="btnMasivo" onclick="generarZipPortadas()">Generar ZIP de portadas</button>
+      <input id="excelFile" type="file" accept=".xlsx,.xls,.txt,text/plain" />
+      <button id="btnMasivo" onclick="generarZipSegunArchivo()">Generar ZIP de portadas</button>
     </div>
 
     <div class="progress"><div id="barra" class="progress-inner"></div></div>
@@ -433,6 +434,147 @@ async function generarZipPortadas() {
     btn.disabled = false;
   }
 }
+
+/* AREA 51 - Importación TXT independiente. La ruta Excel original se conserva. */
+function generarZipSegunArchivo() {
+  const file = document.getElementById("excelFile").files?.[0];
+  if (!file) { const estado = document.getElementById("estadoMasivo"); estado.textContent = "Primero seleccioná un Excel o TXT."; estado.className = "status error"; return; }
+  return /\.txt$/i.test(file.name) ? generarZipPortadasTXT(file) : generarZipPortadas();
+}
+
+function leerTitulosTXT(texto) {
+  const titulos = texto.replace(/^\uFEFF/, "").split(/\r\n|\n|\r/)
+    .map(linea => linea.trim().replace(/^\d{1,5}[.)]\s+/, "").replace(/^[-•]\s+/, "").trim())
+    .filter(Boolean);
+  if (!titulos.length) throw new Error("El TXT está vacío. Escribí un título por línea.");
+  if (titulos.length > 1000) throw new Error("El TXT supera 1.000 títulos. Dividilo en dos lotes.");
+  if (titulos.some(t => t.length > 300 || /[\u0000-\u0008\u000B\u000C\u000E-\u001F]/.test(t))) {
+    throw new Error("El TXT contiene una línea inválida o demasiado larga.");
+  }
+  return titulos.map((nombre, index) => ({ id: String(index + 1).padStart(Math.max(2, String(titulos.length).length), "0"), nombre }));
+}
+
+async function leerArchivoTXT(file) {
+  if (file.size > 1024 * 1024) throw new Error("El TXT supera 1 MB.");
+  const bytes = new Uint8Array(await file.arrayBuffer());
+  let texto;
+  if (bytes[0] === 0xFF && bytes[1] === 0xFE) texto = new TextDecoder("utf-16le").decode(bytes);
+  else if (bytes[0] === 0xFE && bytes[1] === 0xFF) texto = new TextDecoder("utf-16be").decode(bytes);
+  else {
+    try { texto = new TextDecoder("utf-8", { fatal: true }).decode(bytes); }
+    catch { texto = new TextDecoder("windows-1252").decode(bytes); }
+  }
+  return leerTitulosTXT(texto);
+}
+
+function normalizarCoincidenciaTXT(titulo) {
+  return String(titulo || "").replace(/[™®©]/g, "").normalize("NFKD")
+    .replace(/\p{M}/gu, "").toLowerCase().replace(/[’']/g, "")
+    .replace(/[^\p{L}\p{N}]+/gu, " ").trim();
+}
+
+function portadaValidaTXT(portada) {
+  if (Number(portada?.width) !== 600 || Number(portada?.height) !== 900) return false;
+  try {
+    const u = new URL(portada.url);
+    return u.protocol === "https:" && !u.username && !u.password && !u.port &&
+      (u.hostname === "steamgriddb.com" || u.hostname.endsWith(".steamgriddb.com") ||
+       u.hostname === "steamgriddb.s3.amazonaws.com");
+  } catch { return false; }
+}
+
+function extensionImagenTXT(mime) {
+  return ({ "image/jpeg": "jpg", "image/png": "png", "image/webp": "webp" })[String(mime || "").split(";")[0].trim().toLowerCase()] || null;
+}
+
+async function generarZipPortadasTXT(file) {
+  const input = document.getElementById("excelFile");
+  const estado = document.getElementById("estadoMasivo");
+  const resumen = document.getElementById("resumenMasivo");
+  const barra = document.getElementById("barra");
+  const btn = document.getElementById("btnMasivo");
+  if (btn.disabled) return;
+  const esperar = ms => new Promise(r => setTimeout(r, ms));
+  resumen.replaceChildren();
+  barra.style.width = "0%";
+  btn.disabled = true;
+  input.disabled = true;
+  estado.className = "status";
+  estado.textContent = "Leyendo TXT...";
+  try {
+    const productos = await leerArchivoTXT(file);
+    const zip = new JSZip();
+    const resultados = [];
+    let limiteAPI = false;
+    for (let i = 0; i < productos.length; i++) {
+      const item = productos[i];
+      const resultado = { numero: item.id, titulo: item.nombre, coincidencia: "", estado: "PENDIENTE", archivo: "", fuente: "", motivo: "" };
+      resultados.push(resultado);
+      estado.textContent = "Procesando " + (i + 1) + "/" + productos.length + ": " + item.nombre;
+      try {
+        if (limiteAPI) throw new Error("Omitido: límite o acceso API. Reintentá más tarde.");
+        const search = await fetch("/api/buscarPortada?juego=" + encodeURIComponent(item.nombre), {signal: AbortSignal.timeout(25000)});
+        if ([401,403,429].includes(search.status)) { limiteAPI = true; throw new Error("Límite o acceso API: HTTP " + search.status); }
+        const data = await search.json();
+        resultado.coincidencia = String(data.juego || "");
+        const portada = Array.isArray(data.portadas) && data.portadas.find(portadaValidaTXT);
+        if (!search.ok || !data.ok || !portada) throw new Error(data.error || "Sin portada válida 600x900");
+        resultado.fuente = portada.url;
+        const imgRes = await fetch("/api/descargarPortada?url=" + encodeURIComponent(portada.url) + "&nombre=temp.jpg", {signal: AbortSignal.timeout(25000)});
+        if (!imgRes.ok) throw new Error("No se pudo descargar la imagen");
+        const blob = await imgRes.blob();
+        const extension = extensionImagenTXT(blob.type);
+        if (!extension || !blob.size || blob.size > 15 * 1024 * 1024) throw new Error("Imagen inválida o de tamaño no admitido");
+        const nombreArchivo = item.id + "-" + (limpiarNombre(item.nombre) || "portada") + "." + extension;
+        zip.file(nombreArchivo, blob);
+        resultado.archivo = nombreArchivo;
+        resultado.estado = normalizarCoincidenciaTXT(item.nombre) === normalizarCoincidenciaTXT(resultado.coincidencia)
+          ? "CANDIDATA" : "REVISAR COINCIDENCIA";
+        if (resultado.estado === "REVISAR COINCIDENCIA") resultado.motivo = "El nombre devuelto por la API no coincide exactamente. Revisá la edición.";
+      } catch (e) {
+        resultado.motivo = e.message || "Error";
+      } finally {
+        barra.style.width = Math.round(((i + 1) / productos.length) * 100) + "%";
+        if (!limiteAPI && i + 1 < productos.length) await esperar(450);
+      }
+    }
+    const encontradas = resultados.filter(r => r.archivo).length;
+    const revisar = resultados.filter(r => r.estado === "REVISAR COINCIDENCIA").length;
+    zip.file("INFORME_PORTADAS.json", JSON.stringify(resultados, null, 2));
+    zip.file("INFORME_PORTADAS.txt", resultados.map(r => r.numero + ". " + r.titulo + " | " + r.estado +
+      (r.coincidencia ? " | Coincidencia: " + r.coincidencia : "") +
+      (r.archivo ? " | Archivo: " + r.archivo : "") +
+      (r.motivo ? " | " + r.motivo : "")).join("\r\n"));
+    estado.textContent = "Armando ZIP final...";
+    const zipBlob = await zip.generateAsync({type:"blob"});
+    const url = URL.createObjectURL(zipBlob);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = "PORTADAS_AREA51_TXT.zip";
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 60000);
+    estado.textContent = "Proceso terminado ✅\nPortadas candidatas: " + encontradas + "\nCoincidencias distintas: " + revisar + "\nPendientes: " + (productos.length - encontradas);
+    estado.className = "status " + (encontradas ? "ok" : "error");
+    const tabla = document.createElement("table");
+    const cabecera = tabla.createTHead().insertRow();
+    ["N.º", "Título", "Coincidencia", "Resultado"].forEach(t => { const th = document.createElement("th"); th.textContent = t; cabecera.append(th); });
+    const cuerpo = tabla.createTBody();
+    resultados.forEach(r => {
+      const row = cuerpo.insertRow();
+      [r.numero, r.titulo, r.coincidencia || "—", r.estado + (r.motivo ? ": " + r.motivo : "")].forEach(t => { row.insertCell().textContent = t; });
+    });
+    resumen.append(tabla);
+  } catch (error) {
+    estado.textContent = error.message || "Error procesando TXT.";
+    estado.className = "status error";
+  } finally {
+    btn.disabled = false;
+    input.disabled = false;
+  }
+}
+
 </script>
 
 </body>
